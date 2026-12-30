@@ -294,4 +294,23 @@ class Gen2ProtocolAndParallaxTest {
         assertEquals(0.0, merged.gpsSpeedMetersPerSecond)
         assertFalse(TelemetrySnapshot.EMPTY.hasValidData)
     }
+
+    @Test
+    fun `Gen 1 BLE nonce challenge payload and vehicle ID verification match ble_py`() {
+        assertEquals("52495356-454e-534f-5253-455256494345", Gen2BleProtocol.GEN1_PHONE_KEY_SERVICE_UUID)
+        assertEquals("aa49565a-4d4f-424b-4559-5f5752495445", Gen2BleProtocol.GEN1_CHAR_PHONE_ID_UUID)
+        assertEquals("e020a15d-e730-4b2c-908b-51daf9d41e19", Gen2BleProtocol.GEN1_CHAR_NONCE_UUID)
+        assertEquals("5249565f-4d4f-424b-4559-5f5752495445", Gen2BleProtocol.GEN1_CHAR_ACTIVE_ENTRY_UUID)
+        assertEquals("Rivian Phone Key", Gen2BleProtocol.GEN1_LOCAL_NAME)
+
+        val payload = Gen2BleProtocol.buildGen1NoncePayload(testSecret, testPhoneNonce)
+        assertEquals(48, payload.size)
+        assertEquals(testPhoneNonce.toHexLower(), payload.copyOfRange(0, 16).toHexLower())
+        val expectedMac = RivianCrypto.hmacSha256(testSecret, testPhoneNonce)
+        assertEquals(expectedMac.toHexLower(), payload.copyOfRange(16, 48).toHexLower())
+
+        assertTrue(Gen2BleProtocol.verifyGen1VehicleIdResponse(testVehicleId, testVehicleId))
+        assertFalse(Gen2BleProtocol.verifyGen1VehicleIdResponse(testPhoneId, testVehicleId))
+        assertFalse(Gen2BleProtocol.verifyGen1VehicleIdResponse(ByteArray(8), testVehicleId))
+    }
 }
