@@ -2,6 +2,36 @@
 
 Every release of RivianGo Wear, with the changes explained in plain language. Newest first.
 
+## v2.0.0-gen2 — December 2026 (Gen 2 R1T / R1S & R2 + Multi-Watch Overhaul)
+
+A clean-room, open-source Wear OS rebuild adding full **Gen 2 (2025+ R1T / R1S)** and **R2** support, Watch Face Complications, multi-watch rotary/BLE tuning, and major security and battery improvements.
+
+**What's new**
+
+- **Gen 2 R1T / R1S & R2 BLE Watch-as-Key:** Supports the Gen 2 / R2 Phone Key GATT service (`72cddca3-ab00-4e94-bae5-868f93f8c6c0`, characteristics Q/R/S/T), scans by `vasVehicleId` 128-bit Service UUID (working with unnamed rotating-RPA advertisements), verifies mutual HMAC-SHA256 Auth #1 / Auth #2 handshakes, handles ATT `0x05` -> SMP LE Secure Connections Just Works bonding, and holds the link for 4 seconds so the vehicle commits the bond to Rivian's cloud.
+- **Parallax Signed Remote Commands (`SendRemoteCommand` / `sendParallaxPayload`):** Automatically routes Body, Comfort, Energy, Security, and OTA commands over Parallax when the vehicle advertises `PVS_*_CMD == AVAILABLE` (R2 and updated Gen 2 R1s), while falling back cleanly to legacy `sendVehicleCommand` for Gen 1 R1s. Adds Pet Comfort and Climate Hold toggles on Parallax vehicles.
+- **Model-Aware R1T / R1S / R2 UI & Telemetry:** Closures and Seats screens now adapt automatically to each vehicle's capabilities—R1T shows Tailgate + Gear Tunnel L/R, R1S shows powered Liftgate + 3rd-row seats, and R2 shows powered Liftgate + Rear Drop-Down Glass status while hiding unsupported Gear Tunnel and `WINDOWS_CMD` actions. Filters R2 wakeup `0%`/`0 km` blips and Parallax `0xFF` (`6.38 bar`) tire pressure fill values.
+- **Multi-Vehicle Accounts:** Stores per-vehicle keys, `vasVehicleId`, `vasPhoneId`, `identityId`, and `supportedFeatures` without overwriting across vehicles, with a watch-side vehicle switcher and built-in Demo Mode (R2 / R1S / R1T).
+- **Multi-Watch Wear OS Improvements (Galaxy Watch, Pixel Watch, OnePlus Watch, TicWatch, Xiaomi):**
+  - Replaces the Samsung-only bezel heuristic with hardware `InputDevice.SOURCE_ROTARY_ENCODER` detection and adaptive `ViewConfigurationCompat.getScaledVerticalScrollFactor` scaling for physical bezels, touch bezels, and digital crowns.
+  - Adds OEM BLE tuning (e.g., `SCAN_MODE_BALANCED` + 1s GATT 133 backoff for OnePlus Watch 2/3/4 dual-chip RTOS) and Android 14+ `RECEIVER_EXPORTED` bond receiver registration.
+  - Adds **Watch Face Complications** (`RANGED_VALUE` and `SHORT_TEXT`) for battery SoC and range.
+  - Enforces `>= 12.sp` body typography for 40mm–41mm watch screens.
+- **Non-Waking Tile & 2-Step Unlock Safety:** The "Rivian Status" tile renders directly from cache (`freshnessIntervalMillis = 15 min`, never sending `WAKE_VEHICLE` on glance), adds TalkBack `contentDescription` labels, and requires a 2-step confirmation tap ("Unlock" -> "Confirm?" within 5s) to prevent accidental sleeve unlocks.
+- **Security, Privacy & Size:**
+  - Removes hardcoded HTTP body logging (`HttpLoggingInterceptor.Level.BODY`), sets `android:allowBackup="false"`, and encrypts session tokens, P-256 private keys, and vehicle records with hardware-backed `AndroidKeyStore` AES-256-GCM.
+  - Scopes `BLUETOOTH_SCAN` with `neverForLocation` and caps legacy location permissions to API 30 (`maxSdkVersion="30"`), eliminating unnecessary location prompts on Wear OS 3.5+.
+  - Enables R8 code/resource shrinking and removes `material-icons-extended` bloat, reducing APK size from **17 MB to 3.4 MB** (~80% reduction).
+
+**Good to know before installing**
+
+- Uses package ID `com.riviango.wear` (`minSdk = 30`, Wear OS 3.0+ / target Android 15), so it installs cleanly **side-by-side** alongside v1.0.0 (`com.example.riviango`) without signature conflicts.
+- Community test APK signed with a standard debug keystore (`releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk`); build from source with your own release keystore for personal production signing.
+- Full technical audit & upstream protocol references: [docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md](docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md)
+- APK SHA-256: `3ad4052a149560cf7f4e7bfca4c585cdb67a416ec9afb4175918f77a47950f91`
+
+---
+
 ## v1.0.0 — December 2026 (initial public release)
 
 The first public build, shared by the author on r/Rivian and published here so it has a stable home.

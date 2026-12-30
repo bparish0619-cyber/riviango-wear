@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RivianGo Wear</string>
+    <string name="tile_label">Rivian Status</string>
+    <string name="tile_description">Battery, range, and safe 2-step lock/unlock for Gen 1, Gen 2 R1, and R2</string>
+</resources>
