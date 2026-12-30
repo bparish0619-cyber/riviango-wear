@@ -116,4 +116,16 @@ class WearImprovementsTest {
         val named = r2.copy(nickname = "Granite")
         assertEquals("Granite", named.safeDisplayName)
     }
+
+    @Test
+    fun `SecureMultiVehicleStore per-vehicle key map preserves distinct keys per vehicleId`() {
+        val keys = mapOf(
+            "01-r1t-gen1" to "key-for-r1t",
+            "01-r2-2026" to "key-for-r2",
+        )
+        val json = com.riviango.wear.improvements.storage.SecureMultiVehicleStore.serializeStringMapJson(keys)
+        val restored = com.riviango.wear.improvements.storage.SecureMultiVehicleStore.parseStringMapJson(json)
+        assertEquals("key-for-r1t", restored["01-r1t-gen1"])
+        assertEquals("key-for-r2", restored["01-r2-2026"])
+    }
 }

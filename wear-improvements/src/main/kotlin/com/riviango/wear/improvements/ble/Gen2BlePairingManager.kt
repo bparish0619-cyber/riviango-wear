@@ -39,21 +39,21 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /**
- * Dual-generation Wear OS BLE Phone Key pairing manager supporting:
- * - **Gen 2 R1T / R1S (2025+) & R2**: Service `72cddca3-ab00-4e94-bae5-868f93f8c6c0` (Q/R/S/T),
- *   unnamed rotating-RPA advertisements matched via `vasVehicleId` 128-bit Service UUID,
- *   mutual HMAC-SHA256 Auth #1 / Auth #2 handshake, ATT `0x05` -> SMP LE Secure Connections
- *   Just Works bonding on characteristic T, and 4-second post-bond hold.
- * - **Gen 1 R1T / R1S (2022–2024)**: Service `52495356-...` (`AA49565A`, `E020A15D`, `5249565F`).
+ * Dual-generation Wear OS BLE Phone Key pairing manager supporting ALL Rivian platforms:
+ * - **Gen 2 R1T / R1S (2025+) & R2**: Advertises `vasVehicleId` 128-bit Service UUID (no local name,
+ *   rotating RPA); exposes GATT service `72cddca3-ab00-4e94-bae5-868f93f8c6c0` (Q/R/S/T); uses
+ *   mutual HMAC-SHA256 Auth #1 / Auth #2 protobufs, ATT `0x05` -> SMP LE Secure Connections Just
+ *   Works bonding on characteristic T, and 4-second post-bond hold.
+ * - **Gen 1 R1T / R1S (2022–2024)**: Advertises `"Rivian Phone Key"` / service
+ *   `52495356-454e-534f-5253-455256494345`; uses `AA49565A-...` (Phone ID / Vehicle ID),
+ *   `E020A15D-...` (16B Nonce + 32B HMAC-SHA256), and `5249565F-...` (Active Entry protected
+ *   characteristic triggering SMP bonding), followed by 4-second post-bond hold.
  *
- * Fixes critical RivianGo Wear v1.0.0 (`WatchBleManager`) issues:
- * 1. Scans using `ScanFilter.Builder().setServiceUuid(ParcelUuid(vasVehicleId))` instead of
- *    rejecting unnamed BLE devices or scanning unfiltered with `SCAN_MODE_LOW_LATENCY`.
- * 2. Uses `vasVehicleId` (128-bit UUID) instead of `vehicle.id` (`01-xxxx`).
- * 3. Registers `ACTION_BOND_STATE_CHANGED` with `ContextCompat.RECEIVER_EXPORTED` (Android 14+ safe).
- * 4. Handles GATT 133 (`0x85`) via clean `gatt.close()` + OEM-tuned backoff delay without brittle
- *    hidden-API reflection.
- * 5. Avoids logging raw keys, secrets, or HMACs.
+ * Addresses Codex review feedback & Wear OS OEM constraints:
+ * 1. Scans with filters matching BOTH Gen 2/R2 (`vasVehicleId` UUID) AND Gen 1 (`GEN1_PHONE_KEY_SERVICE_UUID`
+ *    + `GEN1_LOCAL_NAME`) so Gen 1 vehicles are discovered and paired seamlessly.
+ * 2. Registers `ACTION_BOND_STATE_CHANGED` with `ContextCompat.RECEIVER_EXPORTED` (Android 14+ safe).
+ * 3. Handles GATT 133 (`0x85`) via clean `gatt.close()` + OEM-tuned exponential backoff.
  */
 @SuppressLint("MissingPermission")
 class Gen2BlePairingManager(
@@ -80,11 +80,10 @@ class Gen2BlePairingManager(
     val state: StateFlow<PairingState> = _state.asStateFlow()
 
     /**
-     * Pairs the watch with a Gen 2 R1T/R1S or R2 (or falls back to Gen 1 if Gen 1 service is discovered).
+     * Pairs the watch with a Gen 1 R1, Gen 2 R1T/R1S, or R2 vehicle.
      *
      * Requires the vehicle center display to be in **Settings -> Drivers and Keys -> Add Key / Set Up**
-     * (which exposes GATT service `72cddca3-ab00-4e94-bae5-868f93f8c6c0`) and an enrolled phone key
-     * (`vasVehicleId`, `vasPhoneId`, `vehiclePublicKeyHex`).
+     * and an enrolled watch key (`vasVehicleId`, `vasPhoneId`, `vehiclePublicKeyHex`).
      */
     suspend fun pairVehicle(
         vehicle: VehicleKeyRecord,
@@ -124,7 +123,7 @@ class Gen2BlePairingManager(
         }
 
         val device = try {
-            scanForVehicleByVasUuid(adapter, vasVehicleId)
+            scanForVehicle(adapter, vasVehicleId)
         } catch (e: Exception) {
             return fail("Vehicle not found over BLE (${e.message}). Ensure vehicle is in Key Setup mode and watch is within 2m.")
         }
@@ -159,7 +158,12 @@ class Gen2BlePairingManager(
         return fail(lastError, lastStatus)
     }
 
-    private suspend fun scanForVehicleByVasUuid(
+    /**
+     * Scans with hardware BLE filters matching BOTH:
+     * 1. Gen 2 R1 & R2 (`vasVehicleId` 128-bit Service UUID, unnamed RPA advertisement)
+     * 2. Gen 1 R1 (`GEN1_PHONE_KEY_SERVICE_UUID` and/or local name `"Rivian Phone Key"`)
+     */
+    private suspend fun scanForVehicle(
         adapter: BluetoothAdapter,
         vasVehicleId: String,
     ): BluetoothDevice {
@@ -168,10 +172,7 @@ class Gen2BlePairingManager(
         _state.value = PairingState.Scanning(vasVehicleId)
 
         val found = CompletableDeferred<BluetoothDevice>()
-        val targetUuid = ParcelUuid(UUID.fromString(vasVehicleId))
-        val filter = ScanFilter.Builder()
-            .setServiceUuid(targetUuid)
-            .build()
+        val filters = buildScanFilters(vasVehicleId)
 
         // Dual-chip watches (OnePlus Watch 2/3/4) handle BALANCED more reliably than LOW_LATENCY
         val scanMode = if (tuning.preferBalancedScanMode) {
@@ -199,7 +200,7 @@ class Gen2BlePairingManager(
             }
         }
 
-        scanner.startScan(listOf(filter), settings, callback)
+        scanner.startScan(filters, settings, callback)
         return try {
             withTimeout(tuning.bleScanTimeoutMs) { found.await() }
         } finally {
@@ -218,8 +219,20 @@ class Gen2BlePairingManager(
         val phoneNonce = ByteArray(16).also { secureRandom.nextBytes(it) }
 
         var gattRef: BluetoothGatt? = null
-        var pendingTCharacteristic: BluetoothGattCharacteristic? = null
-        var waitingForBondForT = false
+        var pendingBondChar: BluetoothGattCharacteristic? = null
+        var pendingBondGeneration = "GEN2_OR_R2"
+        var waitingForBond = false
+
+        fun finishAfterPostBondHold(genLabel: String) {
+            _state.value = PairingState.FinalizingBond
+            scope.launch {
+                // Hold encrypted connection so the vehicle commits the bond & updates Rivian cloud
+                delay(Gen2BleProtocol.POST_BOND_HOLD_MS)
+                if (!completion.isCompleted) {
+                    completion.complete(PairingState.Paired(genLabel))
+                }
+            }
+        }
 
         val bondReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -235,17 +248,19 @@ class Gen2BlePairingManager(
                 val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
                 when (bondState) {
                     BluetoothDevice.BOND_BONDED -> {
-                        if (waitingForBondForT) {
-                            waitingForBondForT = false
+                        if (waitingForBond) {
+                            waitingForBond = false
                             val g = gattRef
-                            val tChar = pendingTCharacteristic
-                            if (g != null && tChar != null) {
-                                enableNotificationsOrIndications(g, tChar)
+                            val protectedChar = pendingBondChar
+                            if (g != null && protectedChar != null) {
+                                enableNotificationsOrIndications(g, protectedChar)
+                            } else {
+                                finishAfterPostBondHold(pendingBondGeneration)
                             }
                         }
                     }
                     BluetoothDevice.BOND_NONE -> {
-                        if (waitingForBondForT && !completion.isCompleted) {
+                        if (waitingForBond && !completion.isCompleted) {
                             completion.complete(PairingState.Failed("Bluetooth bonding was declined or failed"))
                         }
                     }
@@ -260,10 +275,15 @@ class Gen2BlePairingManager(
             ContextCompat.RECEIVER_EXPORTED,
         )
 
-        var step = Gen2GattStep.CONNECTING
+        var step = GattStep.CONNECTING
+        // Gen 2/R2 characteristics
         var qChar: BluetoothGattCharacteristic? = null
         var rChar: BluetoothGattCharacteristic? = null
         var tChar: BluetoothGattCharacteristic? = null
+        // Gen 1 characteristics
+        var gen1PhoneIdChar: BluetoothGattCharacteristic? = null
+        var gen1NonceChar: BluetoothGattCharacteristic? = null
+        var gen1ActiveEntryChar: BluetoothGattCharacteristic? = null
 
         val gattCallback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -298,32 +318,41 @@ class Gen2BlePairingManager(
                     return
                 }
 
+                // 1. Check Gen 2 R1 / R2 Phone Key Service (72cddca3-...)
                 val gen2Service = gatt.getService(UUID.fromString(Gen2BleProtocol.GEN2_PHONE_KEY_SERVICE_UUID))
                 if (gen2Service != null) {
                     qChar = gen2Service.getCharacteristic(UUID.fromString(Gen2BleProtocol.CHAR_Q_WRITE_UNENCRYPTED))
                     rChar = gen2Service.getCharacteristic(UUID.fromString(Gen2BleProtocol.CHAR_R_NOTIFY_UNENCRYPTED))
                     tChar = gen2Service.getCharacteristic(UUID.fromString(Gen2BleProtocol.CHAR_T_NOTIFY_ENCRYPTED))
-                    pendingTCharacteristic = tChar
+                    pendingBondChar = tChar
+                    pendingBondGeneration = "GEN2_OR_R2"
 
                     if (qChar == null || rChar == null || tChar == null) {
                         completion.complete(PairingState.Failed("Gen 2 phone-key service missing Q/R/T characteristics"))
                         return
                     }
 
-                    step = Gen2GattStep.SUBSCRIBING_R
+                    step = GattStep.GEN2_SUBSCRIBING_R
                     _state.value = PairingState.HandshakingAuth1
                     enableNotificationsOrIndications(gatt, rChar!!)
                     return
                 }
 
-                val gen1Service = gatt.getService(UUID.fromString(Gen2BleProtocol.GEN1_PHONE_KEY_SERVICE_UUID))
-                if (gen1Service != null) {
-                    // Gen 1 fallback detected — caller/app can run legacy Gen 1 characteristic flow
-                    completion.complete(
-                        PairingState.Failed(
-                            "Detected Gen 1 phone-key service (52495356-...); use Gen 1 legacy pairing path for this vehicle",
-                        ),
-                    )
+                // 2. Check Gen 1 R1 Phone Key characteristics across discovered services
+                val pIdUuid = UUID.fromString(Gen2BleProtocol.GEN1_CHAR_PHONE_ID_UUID)
+                val nonceUuid = UUID.fromString(Gen2BleProtocol.GEN1_CHAR_NONCE_UUID)
+                val activeUuid = UUID.fromString(Gen2BleProtocol.GEN1_CHAR_ACTIVE_ENTRY_UUID)
+                for (svc in gatt.services) {
+                    svc.getCharacteristic(pIdUuid)?.let { gen1PhoneIdChar = it }
+                    svc.getCharacteristic(nonceUuid)?.let { gen1NonceChar = it }
+                    svc.getCharacteristic(activeUuid)?.let { gen1ActiveEntryChar = it }
+                }
+                if (gen1PhoneIdChar != null && gen1NonceChar != null) {
+                    pendingBondChar = gen1ActiveEntryChar
+                    pendingBondGeneration = "GEN1"
+                    step = GattStep.GEN1_SUBSCRIBING_PHONE_ID
+                    _state.value = PairingState.HandshakingAuth1
+                    enableNotificationsOrIndications(gatt, gen1PhoneIdChar!!)
                     return
                 }
 
@@ -336,19 +365,19 @@ class Gen2BlePairingManager(
 
             override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
                 when (step) {
-                    Gen2GattStep.SUBSCRIBING_R -> {
+                    // ── Gen 2 / R2 Flow ──
+                    GattStep.GEN2_SUBSCRIBING_R -> {
                         if (status != BluetoothGatt.GATT_SUCCESS) {
                             completion.complete(PairingState.Failed("Failed to subscribe to R ($status)", status))
                             return
                         }
-                        step = Gen2GattStep.WRITING_AUTH1
+                        step = GattStep.GEN2_WRITING_AUTH1
                         val auth1 = Gen2BleProtocol.buildAuth1(sharedSecret, phoneIdBytes, phoneNonce, seq = 1L)
                         writeCharacteristicBytes(gatt, qChar!!, auth1)
                     }
-                    Gen2GattStep.SUBSCRIBING_T -> {
+                    GattStep.GEN2_SUBSCRIBING_T -> {
                         if (status == GATT_INSUFFICIENT_AUTHENTICATION || status == GATT_INSUFFICIENT_ENCRYPTION) {
-                            // Expected on Gen 2 / R2: triggers SMP LESC Just Works bonding!
-                            waitingForBondForT = true
+                            waitingForBond = true
                             _state.value = PairingState.WaitingForBond
                             if (device.bondState == BluetoothDevice.BOND_NONE) {
                                 device.createBond()
@@ -359,15 +388,39 @@ class Gen2BlePairingManager(
                             completion.complete(PairingState.Failed("Failed to subscribe to encrypted T ($status)", status))
                             return
                         }
-                        step = Gen2GattStep.POST_BOND_HOLD
-                        _state.value = PairingState.FinalizingBond
-                        scope.launch {
-                            // Hold encrypted connection so the vehicle commits the bond & updates Rivian cloud
-                            delay(Gen2BleProtocol.POST_BOND_HOLD_MS)
-                            if (!completion.isCompleted) {
-                                completion.complete(PairingState.Paired("GEN2_OR_R2"))
-                            }
+                        step = GattStep.POST_BOND_HOLD
+                        finishAfterPostBondHold("GEN2_OR_R2")
+                    }
+
+                    // ── Gen 1 Flow ──
+                    GattStep.GEN1_SUBSCRIBING_PHONE_ID -> {
+                        if (status != BluetoothGatt.GATT_SUCCESS) {
+                            completion.complete(PairingState.Failed("Gen 1 subscribe PHONE_ID failed ($status)", status))
+                            return
                         }
+                        step = GattStep.GEN1_SUBSCRIBING_NONCE
+                        enableNotificationsOrIndications(gatt, gen1NonceChar!!)
+                    }
+                    GattStep.GEN1_SUBSCRIBING_NONCE -> {
+                        if (status != BluetoothGatt.GATT_SUCCESS) {
+                            completion.complete(PairingState.Failed("Gen 1 subscribe NONCE failed ($status)", status))
+                            return
+                        }
+                        step = GattStep.GEN1_WRITING_PHONE_ID
+                        writeCharacteristicBytes(gatt, gen1PhoneIdChar!!, phoneIdBytes)
+                    }
+                    GattStep.GEN1_SUBSCRIBING_ACTIVE_ENTRY -> {
+                        if (status == GATT_INSUFFICIENT_AUTHENTICATION || status == GATT_INSUFFICIENT_ENCRYPTION) {
+                            waitingForBond = true
+                            _state.value = PairingState.WaitingForBond
+                            if (device.bondState == BluetoothDevice.BOND_NONE) {
+                                device.createBond()
+                            }
+                            return
+                        }
+                        // On Gen 1, once bonded, Active Entry CCCD completion (or bond completion) finishes pairing
+                        step = GattStep.POST_BOND_HOLD
+                        finishAfterPostBondHold("GEN1")
                     }
                     else -> Unit
                 }
@@ -382,8 +435,8 @@ class Gen2BlePairingManager(
                     completion.complete(PairingState.Failed("Characteristic write failed ($status)", status))
                     return
                 }
-                if (step == Gen2GattStep.WRITING_AUTH2) {
-                    step = Gen2GattStep.SUBSCRIBING_T
+                if (step == GattStep.GEN2_WRITING_AUTH2) {
+                    step = GattStep.GEN2_SUBSCRIBING_T
                     _state.value = PairingState.WaitingForBond
                     // Subscribing to encrypted characteristic T triggers ATT 0x05 -> SMP bonding
                     enableNotificationsOrIndications(gatt, tChar!!)
@@ -415,32 +468,64 @@ class Gen2BlePairingManager(
                 characteristic: BluetoothGattCharacteristic,
                 payload: ByteArray,
             ) {
-                if (characteristic.uuid != UUID.fromString(Gen2BleProtocol.CHAR_R_NOTIFY_UNENCRYPTED)) return
-                if (step != Gen2GattStep.WRITING_AUTH1) return
+                when (step) {
+                    GattStep.GEN2_WRITING_AUTH1 -> {
+                        if (characteristic.uuid != UUID.fromString(Gen2BleProtocol.CHAR_R_NOTIFY_UNENCRYPTED)) return
+                        val verified = try {
+                            Gen2BleProtocol.verifyAuth1Response(
+                                response = payload,
+                                secret = sharedSecret,
+                                expectedVehicleIdBytes = vehicleIdBytes,
+                                phoneNonce = phoneNonce,
+                            )
+                        } catch (e: Exception) {
+                            completion.complete(PairingState.Failed("Vehicle Auth #1 verification failed: ${e.message}"))
+                            return
+                        }
 
-                val verified = try {
-                    Gen2BleProtocol.verifyAuth1Response(
-                        response = payload,
-                        secret = sharedSecret,
-                        expectedVehicleIdBytes = vehicleIdBytes,
-                        phoneNonce = phoneNonce,
-                    )
-                } catch (e: Exception) {
-                    completion.complete(PairingState.Failed("Vehicle Auth #1 verification failed: ${e.message}"))
-                    return
+                        step = GattStep.GEN2_WRITING_AUTH2
+                        _state.value = PairingState.HandshakingAuth2
+                        val auth2 = Gen2BleProtocol.buildAuth2(
+                            secret = sharedSecret,
+                            phoneIdBytes = phoneIdBytes,
+                            phoneNonce = phoneNonce,
+                            vehicleNonce = verified.vehicleNonce,
+                            deviceModel = watchDeviceModel,
+                            seq = 2L,
+                        )
+                        writeCharacteristicBytes(gatt, qChar!!, auth2)
+                    }
+
+                    GattStep.GEN1_WRITING_PHONE_ID -> {
+                        if (characteristic.uuid != UUID.fromString(Gen2BleProtocol.GEN1_CHAR_PHONE_ID_UUID)) return
+                        if (!Gen2BleProtocol.verifyGen1VehicleIdResponse(payload, vehicleIdBytes)) {
+                            completion.complete(PairingState.Failed("Gen 1 vehicle ID mismatch (wrong vehicle)"))
+                            return
+                        }
+                        step = GattStep.GEN1_WRITING_NONCE
+                        _state.value = PairingState.HandshakingAuth2
+                        val noncePayload = Gen2BleProtocol.buildGen1NoncePayload(sharedSecret, phoneNonce)
+                        writeCharacteristicBytes(gatt, gen1NonceChar!!, noncePayload)
+                    }
+
+                    GattStep.GEN1_WRITING_NONCE -> {
+                        if (characteristic.uuid != UUID.fromString(Gen2BleProtocol.GEN1_CHAR_NONCE_UUID)) return
+                        step = GattStep.GEN1_SUBSCRIBING_ACTIVE_ENTRY
+                        _state.value = PairingState.WaitingForBond
+                        val activeChar = gen1ActiveEntryChar
+                        if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                            waitingForBond = true
+                            device.createBond()
+                        } else if (activeChar != null) {
+                            enableNotificationsOrIndications(gatt, activeChar)
+                        } else {
+                            step = GattStep.POST_BOND_HOLD
+                            finishAfterPostBondHold("GEN1")
+                        }
+                    }
+
+                    else -> Unit
                 }
-
-                step = Gen2GattStep.WRITING_AUTH2
-                _state.value = PairingState.HandshakingAuth2
-                val auth2 = Gen2BleProtocol.buildAuth2(
-                    secret = sharedSecret,
-                    phoneIdBytes = phoneIdBytes,
-                    phoneNonce = phoneNonce,
-                    vehicleNonce = verified.vehicleNonce,
-                    deviceModel = watchDeviceModel,
-                    seq = 2L,
-                )
-                writeCharacteristicBytes(gatt, qChar!!, auth2)
             }
         }
 
@@ -501,12 +586,20 @@ class Gen2BlePairingManager(
         return f
     }
 
-    private enum class Gen2GattStep {
+    private enum class GattStep {
         CONNECTING,
-        SUBSCRIBING_R,
-        WRITING_AUTH1,
-        WRITING_AUTH2,
-        SUBSCRIBING_T,
+        // Gen 2 / R2
+        GEN2_SUBSCRIBING_R,
+        GEN2_WRITING_AUTH1,
+        GEN2_WRITING_AUTH2,
+        GEN2_SUBSCRIBING_T,
+        // Gen 1
+        GEN1_SUBSCRIBING_PHONE_ID,
+        GEN1_SUBSCRIBING_NONCE,
+        GEN1_WRITING_PHONE_ID,
+        GEN1_WRITING_NONCE,
+        GEN1_SUBSCRIBING_ACTIVE_ENTRY,
+        // Common
         POST_BOND_HOLD,
     }
 
@@ -516,6 +609,23 @@ class Gen2BlePairingManager(
         private const val GATT_INSUFFICIENT_AUTHENTICATION = 0x05
         private const val GATT_INSUFFICIENT_ENCRYPTION = 0x0F
         private val RETRYABLE_GATT_ERRORS = setOf(133, 8, 19, 22, 62)
+
+        /**
+         * Builds the dual-generation BLE scan filter list:
+         * - Gen 2 R1 & R2: matches `vasVehicleId` 128-bit Service UUID (unnamed RPA)
+         * - Gen 1 R1: matches `GEN1_PHONE_KEY_SERVICE_UUID` and `"Rivian Phone Key"` local name
+         */
+        internal fun buildScanFilters(vasVehicleId: String): List<ScanFilter> = listOf(
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(UUID.fromString(vasVehicleId)))
+                .build(),
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(UUID.fromString(Gen2BleProtocol.GEN1_PHONE_KEY_SERVICE_UUID)))
+                .build(),
+            ScanFilter.Builder()
+                .setDeviceName(Gen2BleProtocol.GEN1_LOCAL_NAME)
+                .build(),
+        )
 
         internal fun sanitizeWatchModel(rawModel: String = Build.MODEL): String =
             rawModel.trim().lowercase().replace(Regex("[^a-z0-9._-]"), "-").ifEmpty { "riviango-wear" }

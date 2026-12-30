@@ -50,13 +50,24 @@ class RivianBatteryComplicationService : SuspendingComplicationDataSourceService
         private const val KEY_SYNCED_MS = "synced_ms"
 
         fun updateCache(context: Context, snapshot: TelemetrySnapshot) {
-            val soc = snapshot.batteryLevelPercent ?: return
+            val soc = snapshot.batteryLevelPercent
+            if (soc == null) {
+                clearCache(context)
+                return
+            }
             context.applicationContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putFloat(KEY_SOC, soc.toFloat())
                 .putFloat(KEY_RANGE_KM, (snapshot.rangeKm ?: -1.0).toFloat())
                 .putBoolean(KEY_CHARGING, snapshot.isCharging)
                 .putLong(KEY_SYNCED_MS, snapshot.lastSyncedEpochMs ?: System.currentTimeMillis())
+                .apply()
+        }
+
+        fun clearCache(context: Context) {
+            context.applicationContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
                 .apply()
         }
 

@@ -20,6 +20,7 @@ import org.json.JSONObject
  * so the Wear OS Tile renders instantaneously without waking the vehicle.
  */
 data class TileStatusSnapshot(
+    val vehicleId: String?,
     val vehicleName: String,
     val modelBadge: String,
     val batteryPercent: Int?,
@@ -34,6 +35,7 @@ data class TileStatusSnapshot(
         fun save(context: Context, vehicle: VehicleKeyRecord, telemetry: TelemetrySnapshot) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             prefs.edit()
+                .putString("vehicle_id", vehicle.vehicleId)
                 .putString("name", vehicle.safeDisplayName)
                 .putString("badge", vehicle.capabilities.generation.name)
                 .putInt("soc", telemetry.batteryLevelPercent?.toInt() ?: -1)
@@ -58,6 +60,7 @@ data class TileStatusSnapshot(
             val locked = prefs.getInt("locked", -1)
             val synced = prefs.getLong("synced_ms", -1L)
             return TileStatusSnapshot(
+                vehicleId = prefs.getString("vehicle_id", null)?.takeIf { it.isNotBlank() },
                 vehicleName = prefs.getString("name", "Rivian") ?: "Rivian",
                 modelBadge = prefs.getString("badge", "GEN2") ?: "GEN2",
                 batteryPercent = soc.takeIf { it >= 0 },
@@ -81,7 +84,7 @@ data class TileStatusSnapshot(
 
 /**
  * Coordinates encrypted multi-vehicle storage, Rivian GraphQL syncing, automatic
- * Gen 1 / Gen 2 / R2 command routing, and Gen 2 / R2 BLE phone-key pairing.
+ * Gen 1 / Gen 2 / R2 command routing, and Gen 1 / Gen 2 / R2 BLE phone-key pairing.
  */
 class RivianWearRepository(
     private val context: Context,
@@ -102,6 +105,19 @@ class RivianWearRepository(
     fun hasSavedSession(): Boolean = !secureStore.getSessionToken().isNullOrBlank()
 
     fun getCachedVehicles(): List<VehicleKeyRecord> = secureStore.loadAllVehicleRecords().values.toList()
+
+    fun getVehicleById(vehicleId: String): VehicleKeyRecord? = secureStore.getVehicleRecord(vehicleId)
+
+    /**
+     * Synchronizes Tile and Watch Face Complication caches to the newly selected [vehicle]
+     * so Tile actions and displayed telemetry never drift across vehicles.
+     */
+    fun syncActiveVehicleCaches(vehicle: VehicleKeyRecord): TelemetrySnapshot {
+        val snap = telemetryByVehicle[vehicle.vehicleId] ?: TelemetrySnapshot.EMPTY
+        TileStatusSnapshot.save(context, vehicle, snap)
+        RivianBatteryComplicationService.updateCache(context, snap)
+        return snap
+    }
 
     suspend fun login(email: String, password: String): RivianApiClient.LoginResult {
         val result = apiClient.login(email, password)
@@ -244,8 +260,8 @@ class RivianWearRepository(
     }
 
     suspend fun sendCommand(vehicle: VehicleKeyRecord, spec: VehicleCommandSpec): Result<String> {
-        val privKey = secureStore.getPrivateKey()
-            ?: return Result.failure(IllegalStateException("Watch key not enrolled yet. Open Watch Key to pair."))
+        val privKey = secureStore.getPrivateKeyForVehicle(vehicle.vehicleId)
+            ?: return Result.failure(IllegalStateException("Watch key not enrolled for ${vehicle.safeDisplayName}. Open Watch Key to pair."))
         val vehPubKey = vehicle.vehiclePublicKeyHex
             ?: return Result.failure(IllegalStateException("Missing vehicle public key. Refresh vehicles first."))
 
@@ -266,8 +282,6 @@ class RivianWearRepository(
         }
 
         val keyMaterial = RivianCrypto.generateKeyPair()
-        secureStore.savePrivateKey(keyMaterial.privateKeyPemBase64)
-
         val watchName = "RivianGo Wear (${Build.MODEL})"
         val ok = apiClient.enrollPhone(
             userId = userId,
@@ -277,14 +291,17 @@ class RivianWearRepository(
         )
         check(ok) { "Rivian rejected EnrollPhone request (check vehicle key slot limit)" }
 
+        // Persist per-vehicle private key only after Rivian confirms enrollment so other vehicles stay untouched
+        secureStore.savePrivateKeyForVehicle(vehicle.vehicleId, keyMaterial.privateKeyPemBase64)
+
         // Re-fetch so Rivian's assigned vasPhoneId & identityId are persisted
         val refreshed = refreshVehicles().getOrThrow()
         refreshed.firstOrNull { it.vehicleId == vehicle.vehicleId } ?: vehicle
     }
 
     suspend fun pairWatchOverBle(vehicle: VehicleKeyRecord): Gen2BlePairingManager.PairingState {
-        val privKey = secureStore.getPrivateKey()
-            ?: return Gen2BlePairingManager.PairingState.Failed("Enroll watch key first before BLE pairing")
+        val privKey = secureStore.getPrivateKeyForVehicle(vehicle.vehicleId)
+            ?: return Gen2BlePairingManager.PairingState.Failed("Enroll watch key for ${vehicle.safeDisplayName} first before BLE pairing")
         val result = blePairingManager.pairVehicle(vehicle, privKey)
         if (result is Gen2BlePairingManager.PairingState.Paired) {
             secureStore.saveVehicleRecord(vehicle.copy(isPaired = true))
@@ -299,6 +316,7 @@ class RivianWearRepository(
         telemetryByVehicle.clear()
         secureStore.clearAll()
         TileStatusSnapshot.clear(context)
+        RivianBatteryComplicationService.clearCache(context)
     }
 
     private fun JSONObject.optNestedString(key: String): String? {

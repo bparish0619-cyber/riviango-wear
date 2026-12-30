@@ -46,11 +46,12 @@ object Gen2BleProtocol {
     /** Standard Bluetooth Client Characteristic Configuration Descriptor (CCCD). */
     const val CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb"
 
-    // ── Gen 1 R1 Legacy Phone Key GATT UUIDs (preserved for backward compatibility) ──
-    const val GEN1_PHONE_KEY_SERVICE_UUID = "52495356-0000-1000-8000-00805f9b34fb"
-    const val GEN1_CHAR_PHONE_ID_UUID = "aa49565a-0000-1000-8000-00805f9b34fb"
-    const val GEN1_CHAR_VEHICLE_ID_UUID = "e020a15d-0000-1000-8000-00805f9b34fb"
-    const val GEN1_CHAR_NONCE_UUID = "5249565f-0000-1000-8000-00805f9b34fb"
+    // ── Gen 1 R1 Legacy Phone Key GATT UUIDs (verified against ble.py & v1.0.0 APK) ──
+    const val GEN1_LOCAL_NAME = "Rivian Phone Key"
+    const val GEN1_PHONE_KEY_SERVICE_UUID = "52495356-454e-534f-5253-455256494345"
+    const val GEN1_CHAR_PHONE_ID_UUID = "aa49565a-4d4f-424b-4559-5f5752495445"
+    const val GEN1_CHAR_NONCE_UUID = "e020a15d-e730-4b2c-908b-51daf9d41e19"
+    const val GEN1_CHAR_ACTIVE_ENTRY_UUID = "5249565f-4d4f-424b-4559-5f5752495445"
 
     /** Hold time after bonding & subscribing to T so vehicle commits bond + reports isPaired=true. */
     const val POST_BOND_HOLD_MS = 4_000L
@@ -249,6 +250,26 @@ object Gen2BleProtocol {
         )
         val mac = computeMac(secret, messageList, seq, phoneIdBytes, phoneNonce, vehicleNonce)
         return wrapSignedEnvelope(messageList, seq, mac, excludesVehicleNonce = false)
+    }
+
+    /**
+     * Gen 1 BLE nonce challenge payload (`PHONE_NONCE_VEHICLE_NONCE_UUID`):
+     * `phoneNonce (16B) || HMAC-SHA256(secret, phoneNonce) (32B)`.
+     */
+    fun buildGen1NoncePayload(secret: ByteArray, phoneNonce: ByteArray): ByteArray {
+        require(secret.size == 32) { "Shared secret must be 32 bytes" }
+        require(phoneNonce.size == NONCE_SIZE) { "phoneNonce must be 16 bytes" }
+        val mac = RivianCrypto.hmacSha256(secret, phoneNonce)
+        return ProtoWire.concat(phoneNonce, mac)
+    }
+
+    /**
+     * Verifies the Gen 1 BLE vehicle ID notification on `PHONE_ID_VEHICLE_ID_UUID`.
+     */
+    fun verifyGen1VehicleIdResponse(receivedBytes: ByteArray, expectedVehicleIdBytes: ByteArray): Boolean {
+        require(expectedVehicleIdBytes.size == UUID_BYTES_SIZE) { "expectedVehicleIdBytes must be 16 bytes" }
+        return receivedBytes.size == UUID_BYTES_SIZE &&
+            RivianCrypto.constantTimeEquals(receivedBytes, expectedVehicleIdBytes)
     }
 
     internal fun computeMac(

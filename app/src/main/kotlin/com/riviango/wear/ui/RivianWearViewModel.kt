@@ -233,9 +233,15 @@ class RivianWearViewModel(
         if (list.size <= 1) return
         val nextIdx = (_uiState.value.selectedVehicleIndex + 1) % list.size
         val nextVehicle = list[nextIdx]
+        val cachedTelemetry = if (!_uiState.value.isDemoMode) {
+            repository.syncActiveVehicleCaches(nextVehicle)
+        } else {
+            _uiState.value.telemetry.copy(vehicleId = nextVehicle.vehicleId)
+        }
         _uiState.update {
             it.copy(
                 selectedVehicleIndex = nextIdx,
+                telemetry = cachedTelemetry,
                 statusMessage = "Switched to ${nextVehicle.safeDisplayName}",
             )
         }

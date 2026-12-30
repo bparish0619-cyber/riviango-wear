@@ -52,7 +52,12 @@ class RivianStatusTileService : TileService() {
         var statusBanner: String? = null
 
         val app = applicationContext as? RivianGoWearApp
-        val activeVehicle = app?.repository?.getCachedVehicles()?.firstOrNull()
+        val snapshot = TileStatusSnapshot.load(applicationContext)
+        val activeVehicle = if (snapshot.vehicleId != null) {
+            app?.repository?.getVehicleById(snapshot.vehicleId)
+        } else {
+            app?.repository?.getCachedVehicles()?.firstOrNull()
+        }
 
         when (clickedId) {
             ACTION_UNLOCK -> {
@@ -81,7 +86,6 @@ class RivianStatusTileService : TileService() {
             }
         }
 
-        val snapshot = TileStatusSnapshot.load(applicationContext)
         val isArmed = unlockGuard.isArmed(now)
         val deviceParams = requestParams.deviceConfiguration
 

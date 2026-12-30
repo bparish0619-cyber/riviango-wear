@@ -32,6 +32,36 @@ class SecureMultiVehicleStore(context: Context) {
 
     fun getPrivateKey(): String? = getDecrypted(KEY_PHONE_PRIVATE_KEY)
 
+    /**
+     * Stores an enrollment private key bound to a specific [vehicleId], preventing a second
+     * vehicle's enrollment from overwriting the first vehicle's signing key.
+     */
+    fun savePrivateKeyForVehicle(vehicleId: String, privateKeyEncoded: String) {
+        require(vehicleId.isNotBlank()) { "vehicleId must not be blank" }
+        val all = loadPrivateKeyMap().toMutableMap()
+        all[vehicleId] = privateKeyEncoded
+        putEncrypted(KEY_VEHICLE_PRIVATE_KEYS, serializeStringMapJson(all))
+    }
+
+    /**
+     * Returns the private key enrolled for [vehicleId], falling back to the legacy single key
+     * if this watch was upgraded from single-key storage.
+     */
+    fun getPrivateKeyForVehicle(vehicleId: String): String? =
+        loadPrivateKeyMap()[vehicleId] ?: getPrivateKey()
+
+    fun removePrivateKeyForVehicle(vehicleId: String) {
+        val all = loadPrivateKeyMap().toMutableMap()
+        if (all.remove(vehicleId) != null) {
+            putEncrypted(KEY_VEHICLE_PRIVATE_KEYS, serializeStringMapJson(all))
+        }
+    }
+
+    private fun loadPrivateKeyMap(): Map<String, String> {
+        val jsonStr = getDecrypted(KEY_VEHICLE_PRIVATE_KEYS) ?: return emptyMap()
+        return parseStringMapJson(jsonStr)
+    }
+
     fun saveSessionToken(token: String) {
         putEncrypted(KEY_USER_SESSION_TOKEN, token)
     }
@@ -57,6 +87,7 @@ class SecureMultiVehicleStore(context: Context) {
         if (all.remove(vehicleId) != null) {
             persistVehicleMap(all)
         }
+        removePrivateKeyForVehicle(vehicleId)
     }
 
     fun clearAll() {
@@ -122,8 +153,29 @@ class SecureMultiVehicleStore(context: Context) {
 
         private const val PREFS_NAME = "riviango_wear_secure_v2"
         private const val KEY_PHONE_PRIVATE_KEY = "enc_phone_private_key"
+        private const val KEY_VEHICLE_PRIVATE_KEYS = "enc_vehicle_private_keys_v2"
         private const val KEY_USER_SESSION_TOKEN = "enc_user_session_token"
         private const val KEY_VEHICLE_RECORDS = "enc_vehicle_records_v2"
+
+        internal fun serializeStringMapJson(map: Map<String, String>): String {
+            val root = JSONObject()
+            for ((k, v) in map) {
+                root.put(k, v)
+            }
+            return root.toString()
+        }
+
+        internal fun parseStringMapJson(json: String): Map<String, String> {
+            val root = JSONObject(json)
+            val result = LinkedHashMap<String, String>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = root.optString(k, "")
+                if (v.isNotEmpty()) result[k] = v
+            }
+            return result
+        }
 
         internal fun serializeVehicleMapJson(map: Map<String, VehicleKeyRecord>): String {
             val root = JSONObject()
