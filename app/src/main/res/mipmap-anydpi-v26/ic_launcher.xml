@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#0B0F12"
+        android:pathData="M0,0h48v48h-48z" />
+    <!-- Compass-inspired diamond emblem -->
+    <path
+        android:fillColor="#F2B705"
+        android:pathData="M24,6 L34,24 L24,42 L14,24 Z" />
+    <path
+        android:fillColor="#0B0F12"
+        android:pathData="M24,13 L30,24 L24,35 L18,24 Z" />
+    <path
+        android:fillColor="#2E7D5B"
+        android:pathData="M24,18 L27,24 L24,30 L21,24 Z" />
+</vector>

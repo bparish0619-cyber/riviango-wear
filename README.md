@@ -1,117 +1,121 @@
 # RivianGo Wear
 
-A standalone Wear OS app that puts your Rivian on your wrist: live vehicle status, remote commands, and a working watch-as-key, all without pulling out your phone.
+A standalone Wear OS app that puts your Rivian on your wrist: live vehicle status, remote commands, Watch Face Complications, and watch-as-key support for **Gen 1 R1, Gen 2 (2025+) R1T / R1S, and R2**, all without pulling out your phone.
 
-> **Unofficial project.** RivianGo Wear is a community build. It is not made by, endorsed by, or affiliated with Rivian Automotive. Rivian, R1T, and R1S are trademarks of Rivian Automotive, LLC.
+> **Unofficial project.** RivianGo Wear is a community build. It is not made by, endorsed by, or affiliated with Rivian Automotive. Rivian, R1T, R1S, and R2 are trademarks of Rivian Automotive, LLC.
 >
-> **Credit:** The app was created by **D'Andre Browning** and first shared with the community on r/Rivian. This repository is an unofficial home for its releases, maintained so the app has a stable download page with explained changes. If you are the author and want control of this repo, or want it removed, open an issue and it will be handed over or taken down, no questions asked.
+> **Credit:** The original v1.0.0 app was created by **D'Andre Browning** and first shared with the community on r/Rivian. This repository preserves the original v1.0.0 release alongside an open-source v2.0.0-gen2 Wear OS codebase adding Gen 2 R1T/R1S, R2, and multi-watch Wear OS improvements. If the original author wants control of this repo, or wants the v1.0.0 APK removed, open an issue and it will be handed over or taken down, no questions asked.
 
 ## What it does
 
 **Status at a glance**
 
-- Battery state of charge, estimated range, and odometer
-- Charging state and your charge limit
-- All four tire pressures
-- Every closure: doors, frunk, tailgate, charge port, gear tunnel, windows
-- A Wear OS tile ("Rivian Status") with the headline numbers, refreshed on a sensible cadence (the app spaces its fetches so it is not hammering Rivian's servers)
+- Battery state of charge, estimated range, charging state, charge limit, cabin temperature, and lock status
+- **Model-aware closures & telemetry**: automatically adapts to **R1T** (Tailgate, Gear Tunnel L/R), **R1S** (powered Liftgate, 3rd-row seats), and **R2** (powered Liftgate, Rear Drop-Down Glass indicator, R2 wakeup blip & `6.38 bar` tire fill-value filtering)
+- **Non-waking Wear OS Tile ("Rivian Status")**: cache-first status with 15-minute freshness (zero `WAKE_VEHICLE` vampire drain) and a 2-step unlock confirmation guard ("Unlock" -> "Confirm?")
+- **Watch Face Complications**: `RANGED_VALUE` arc gauge and `SHORT_TEXT` battery/range slot
 
-**Remote commands** (sent through Rivian's cloud, with a direct path where supported)
+**Remote commands (Gen 1 Legacy + Gen 2 / R2 Parallax)**
 
+- Automatic per-category routing via `supportedFeatures` (`PVS_BD_CMD`, `PVS_COMF_CMD`, `PVS_ENRG_CMD`, `PVS_SEC_CMD`, `PVS_OTA_CMD`): sends signed Parallax `SendRemoteCommand` (`sendParallaxPayload`) on R2 and Parallax-enabled Gen 2 R1s, and falls back to legacy `sendVehicleCommand` on Gen 1 R1s
 - Lock and unlock
-- Start and stop charging, set the charge limit, open and close the charge port
-- Climate on and off, set temperature, defrost
-- Pet mode
-- Driver and passenger seat heating and cooling, heated steering wheel
-- Open and close the frunk and tailgate, gear tunnel doors, and windows
+- Start and stop charging, set charge limit (50–100% via hardware-scaled rotary bezel/crown), open and close charge port
+- Cabin climate on/off, target temperature (rotary bezel/crown), defrost/defog, **Pet Comfort**, and **Climate Hold**
+- Seat heating/ventilation (rows 1–2 on R1T/R2, rows 1–3 on R1S) and heated steering wheel
+- Frunk, R1T tailgate / R1S & R2 liftgate, R1T gear tunnel doors, and remote windows (where `WINDOWS_CMD` is supported)
 
-**Watch-as-key**
+**Watch-as-key (Gen 1 & Gen 2 / R2 BLE)**
 
-- Enroll the watch itself as a vehicle key (it registers under the name "RivianGo Wear")
-- Bluetooth Low Energy pairing and bonding with the vehicle, with signed commands from the watch
-- Note: the current build's Bluetooth key code speaks the **Gen 1** protocol. Gen 2 key support is untested.
+- Enrolls the watch as a vehicle key via `EnrollPhone` (P-256 ECDH + HKDF-SHA256)
+- **Gen 2 R1T / R1S & R2 BLE Pairing**: scans by `vasVehicleId` 128-bit Service UUID (handles unnamed rotating-RPA advertisements), runs mutual HMAC-SHA256 Auth #1/#2 over GATT service `72cddca3-ab00-4e94-bae5-868f93f8c6c0` (Q/R/S/T), triggers ATT `0x05` -> SMP LE Secure Connections Just Works bonding, and holds 4 seconds for vehicle cloud confirmation
+- Supports multi-vehicle accounts (switch between R1T, R1S, and R2 without overwriting keys)
 
-**Sign-in**
+**Sign-in & Demo Mode**
 
-- Sign in with your Rivian account directly on the watch, including multi-factor authentication
-- Or receive an existing session from a paired phone over the Wearable Data Layer
+- Sign in directly on the watch with your Rivian account and MFA/OTP
+- Built-in **Demo Mode** to preview R2, Gen 2 R1S, and Gen 2 R1T layouts and rotary controls before signing in
+
+## Multi-Watch Wear OS Support
+
+Designed and tuned across Wear OS 3.0–6.0 watches (see full audit in [docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md](docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md)):
+
+- **Samsung Galaxy Watch 4–9 / Classic / Ultra** (physical & touch bezels, `SM-R*` and `SM-L*`, 40mm+ `>= 12sp` legibility, Android 14+ `RECEIVER_EXPORTED`)
+- **Google Pixel Watch 1–5** (hardware-scaled digital crown, Wear OS Complications, round-display scaling)
+- **OnePlus Watch 2 / 2R / 3 / 4** (dual-chip Snapdragon W5 + BES2800 RTOS `SCAN_MODE_BALANCED` + 1s GATT 133 backoff, Watch 3/4 crown support)
+- **Mobvoi TicWatch Pro 5 & Xiaomi Watch 2 / 2 Pro** (hardware `SOURCE_ROTARY_ENCODER` detection, non-blocking cache-first Tile)
 
 ## Requirements
 
-- A Wear OS watch. The app is fully standalone: no phone companion app is required or included. Minimum Android API 26 (Wear OS 2.x era hardware and up); it is built against API 37.
-- A Rivian account with a vehicle on it.
-- For watch-as-key: a Gen 1 Rivian within Bluetooth range of the watch.
+- **v2.0.0-gen2**: Wear OS 3.0+ (Android API 30+, built against API 35). Standalone app (`com.riviango.wear`)—installs side-by-side with v1.0.0 (`com.example.riviango`).
+- **v1.0.0 (legacy)**: Wear OS 2.x+ (Android API 26+).
+- A Rivian account with a Gen 1 R1, Gen 2 R1, or R2 vehicle.
 
 ## Install
 
-RivianGo Wear is not on the Play Store. You install the APK directly onto the watch:
+RivianGo Wear is not on the Play Store. Install the APK directly onto your watch via ADB or Wear Installer:
 
-1. Download the latest APK from the [Releases](../../releases) page.
-2. On the watch: Settings, System, About, then tap the build number seven times to unlock Developer options.
-3. In Developer options, enable **ADB debugging** and **Debug over Wi-Fi**, and note the watch's IP address.
+1. Download the APK from `releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk` (or `releases/v1.0.0/RivianGo_Wear_1.0.apk` for the original v1.0.0 build).
+2. On the watch: **Settings -> System -> About**, tap the build number seven times to enable Developer options.
+3. In Developer options, enable **ADB debugging** and **Debug over Wi-Fi**, and note the watch IP address.
 4. From a computer on the same Wi-Fi network:
 
    ```sh
    adb connect <watch-ip>:5555
-   adb install RivianGo_Wear_1.0.apk
+   adb install releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk
    ```
 
-   Phone apps such as Wear Installer can do the same thing without a computer.
-5. Open the app on the watch and sign in with your Rivian account.
-
-**Verify your download.** Every release lists the APK's SHA-256 checksum in its notes. Compare it before installing:
+**Verify your download (SHA-256):**
 
 ```sh
-sha256sum RivianGo_Wear_1.0.apk
+sha256sum releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk
 ```
 
-## Permissions, and why each one exists
+- **v2.0.0-gen2** (`3.4 MB`): `3ad4052a149560cf7f4e7bfca4c585cdb67a416ec9afb4175918f77a47950f91`
+- **v1.0.0** (`17 MB`): `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
+
+## Permissions (v2.0.0-gen2)
 
 | Permission | Why the app needs it |
 | --- | --- |
-| Internet | Talks to Rivian's API to fetch status and send commands |
-| Bluetooth (scan, connect, advertise, legacy) | The watch-as-key Bluetooth link to the vehicle |
-| Location (fine, coarse, and background) | Android requires location permission for Bluetooth scanning; background access supports proximity key behavior while the app is not open |
-| Wake lock | Keeps a command or key exchange from being cut off mid-flight |
-| Ignore battery optimizations | Keeps the key and status services alive under Wear OS power management |
+| Internet / Network State | Talks directly to Rivian's HTTPS GraphQL gateway (`rivian.com`) |
+| Bluetooth (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`) | Watch-as-key BLE scanning (`vasVehicleId` UUID filter) and bonding with the vehicle |
+| Legacy Bluetooth & Fine Location (`maxSdkVersion="30"`) | Requested **only** on Wear OS 3.0 (API 30); never prompted on Wear OS 3.5+ (API 31+) |
+| Wake Lock | Keeps an active BLE key handshake from being interrupted mid-flight |
 
-The app requests **no** access to contacts, messages, calls, storage, camera, microphone, or notifications.
+No contacts, messages, calls, storage, camera, microphone, or background location permissions are requested.
 
-## Privacy and security
+## Privacy and Security
 
-This section is based on a static analysis of the shipped 1.0 APK (manifest, permissions, code, and network configuration), not on promises:
+- **One server, HTTPS only:** Communicates solely with Rivian's gateway at `rivian.com` (`usesCleartextTraffic="false"`). Zero analytics or third-party trackers.
+- **Encrypted on-watch storage (v2.0.0-gen2):** Session tokens, P-256 private keys, and per-vehicle records are encrypted using hardware-backed `AndroidKeyStore` AES-256-GCM with `android:allowBackup="false"`.
+- **Zero credential logging (v2.0.0-gen2):** Unlike v1.0.0 (which shipped with `HttpLoggingInterceptor.Level.BODY`), v2.0.0-gen2 never logs request bodies, passwords, OTPs, cookies, or HMACs.
+- **Open source & verified:** Full v1.0.0 security audit and v2.0.0-gen2 protocol verification are documented in [docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md](docs/ANALYSIS_AND_WEAROS_IMPROVEMENTS.md).
 
-- **One server.** The only backend the app talks to is Rivian's own GraphQL gateway at `rivian.com`. Your credentials, tokens, VIN, and vehicle telemetry move between the watch and Rivian, nowhere else.
-- **No trackers.** The build contains no analytics, advertising, or crash-reporting SDKs, and no third-party endpoints.
-- **No cleartext traffic.** The app does not enable cleartext (HTTP) communication.
-- **Not debuggable, no embedded credentials.** The release build has debugging off and ships no hardcoded keys or tokens.
-- **Signing.** The app is signed with the author's self-signed certificate (CN=D'Andre Browning; certificate SHA-256 `f6374167227e101d96507f47f0c6bd5e615f1b1d668624942816392e9c73d558`). Android only accepts an update if it is signed with this same key, so keep downloads to releases published here and check the checksum.
-- **Plain talk on limits.** Sign-in tokens are stored in the app's on-watch data store; anyone with unlocked access to your watch should be treated as having access to your vehicle controls, the same as a phone key. The code is not obfuscated, which is good for community inspection and worth knowing.
+## Project Structure & Building from Source
 
-## Known limitations in 1.0
+The v2.0.0-gen2 codebase is a three-module Gradle project (JDK 21, Gradle 8.8, Android SDK 35):
 
-- Watch-as-key Bluetooth code targets Gen 1 vehicles; Gen 2 is untested.
-- The package name is still the development default (`com.example.riviango`). Cosmetic, but it means a future rename would break in-place updates.
-- Session sync from a phone is supported on the watch side; the sending phone component is not part of this build, so most people will sign in on the watch itself.
+- **`:rivian-gen2`** (`rivian-gen2/`): Pure Kotlin/JVM library — `ProtoWire`, `RivianCrypto` (ECDH/HKDF-SHA256), `Gen2BleProtocol` (Q/R/S/T Auth #1/#2), `ParallaxCommands` (`SendRemoteCommand` + `vehicleCommandStatePx`), `CommandRouter`, `VehicleModels` (R1T/R1S/R2), `RivianGraphQLQueries`, and `TelemetrySanitizer`.
+- **`:wear-improvements`** (`wear-improvements/`): Android Wear OS library — `Gen2BlePairingManager`, `WearDeviceCapabilities`, `SecureMultiVehicleStore`, `VehicleActionLayoutModel`, `TileUnlockGuard`, and `RivianBatteryComplicationService`.
+- **`:app`** (`app/`): Standalone Wear OS Compose application (`MainActivity`, `WearScreens`, `RivianWearViewModel`, `RivianStatusTileService`, `RivianApiClient`, `RivianWearRepository`).
 
-## Releases and changes
+Run all unit tests and build the R8-minified APK locally:
 
-Releases live on the [Releases](../../releases) page. Every release ships with:
+```sh
+ANDROID_HOME=/opt/android-sdk gradle :rivian-gen2:test :wear-improvements:testDebugUnitTest :app:assembleRelease
+```
 
-- The APK, named with its version
-- The APK's SHA-256 checksum
-- **Explained changes:** what is new, what is fixed, and anything you should know before updating, in plain language
+## Releases and Changes
 
-The running history is also kept in [CHANGELOG.md](CHANGELOG.md).
+Full release notes live in [CHANGELOG.md](CHANGELOG.md).
 
-### Current release
+- **v2.0.0-gen2** (December 2026): Open-source Gen 2 R1T/R1S & R2 support, Parallax commands, BLE Phone Key v2, Complications, non-waking 2-step Tile, Android Keystore AES-256-GCM, 3.4 MB R8 build. APK SHA-256: `3ad4052a149560cf7f4e7bfca4c585cdb67a416ec9afb4175918f77a47950f91`
+- **v1.0.0** (December 2026): Original community release by D'Andre Browning (Gen 1). APK SHA-256: `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
 
-**v1.0.0** (initial public release, December 2026): the full feature set above. APK SHA-256: `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
+## Reporting Problems
 
-## Reporting problems
+Open an issue with your watch model, Wear OS version, vehicle model/year/generation (Gen 1 R1, Gen 2 R1, or R2), and what happened. Do not post your VIN, account email, or any token in an issue.
 
-Open an issue with your watch model, vehicle year and generation, and what the app showed when things went wrong. Do not post your VIN, account email, or any token in an issue.
+## License and Ownership
 
-## License and ownership
-
-The app and its code belong to its author. This repository redistributes the author's public community build for convenience, with credit, and asserts no rights over the app itself. The documentation in this repo (README and changelog) may be reused freely.
+The original v1.0.0 APK belongs to its author (D'Andre Browning) and is preserved here with credit. The open-source v2.0.0-gen2 modules (`rivian-gen2/`, `wear-improvements/`, `app/`) and repository documentation (`README.md`, `CHANGELOG.md`, `docs/`) are provided for the Rivian community.
