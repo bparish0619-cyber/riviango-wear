@@ -10,7 +10,7 @@ key ends that: a build from GitHub Actions and a build from a local machine
 update each other cleanly.
 
 - Certificate SHA-256 fingerprint:
-  `1A:1A:47:26:CF:83:28:F7:C4:11:B6:B8:39:F8:19:F4:67:5F:59:A8:8E:D0:75:C1:FB:B4:43:85:82:A2:A9:23`
+  `82:DC:6A:23:C9:1F:5A:29:AA:3D:61:19:0E:EE:68:E1:83:C0:BD:68:C8:0C:0C:5B:F0:88:F0:2F:81:FF:72:4A`
 - The master keystore and its password live in Brandon's password manager.
   Never commit the keystore or its passwords to this repo.
 
