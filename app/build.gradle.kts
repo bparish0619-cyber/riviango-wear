@@ -32,8 +32,22 @@ fun signingValue(name: String): String? =
     (keystoreProperties.getProperty(name) ?: System.getenv(name))
         ?.takeIf { it.isNotBlank() }
 
-val releaseStoreFile = signingValue("KEYSTORE_PATH")?.let { rootProject.file(it) }
+val releaseStorePath = signingValue("KEYSTORE_PATH")
+val releaseStoreFile = releaseStorePath?.let { rootProject.file(it) }
 val hasReleaseKeystore = releaseStoreFile?.isFile == true
+
+// A keystore path that is SET but points at a missing file is a setup
+// mistake (usually a typo), not a fallback case: fail loudly instead of
+// silently shipping a debug-signed build that cannot update real installs.
+// Only a completely unset KEYSTORE_PATH means "no keystore configured".
+if (releaseStorePath != null && !hasReleaseKeystore) {
+    throw GradleException(
+        "KEYSTORE_PATH is set to $releaseStorePath (resolved to " +
+            "$releaseStoreFile) but no keystore file exists there. Fix " +
+            "the path, or unset KEYSTORE_PATH to build with the debug " +
+            "key. See SIGNING.md."
+    )
+}
 
 // A keystore file with missing passwords is a setup mistake, not a fallback
 // case: fail loudly instead of silently shipping a debug-signed build.
