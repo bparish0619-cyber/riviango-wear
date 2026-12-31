@@ -2,6 +2,19 @@
 
 Every release of RivianGo Wear, with the changes explained in plain language. Newest first.
 
+## v2.0.1-gen2 — December 2026 (R2 Telemetry Sync & Watch Contrast Fix)
+
+Hotfix verified against a live Rivian R2 on a Samsung Galaxy Watch Ultra.
+
+**What's fixed**
+
+- **Fixed `"Missing vehicleState in response"` on R2 & Gen 2:** Removed `windowRearClosed` from `GET_VEHICLE_STATE_QUERY` (a Parallax-only field not present on Rivian's GraphQL `VehicleState` schema that caused GraphQL validation to reject the entire telemetry query). Added an automatic fallback to `MINIMAL_VEHICLE_STATE_QUERY` and explicit GraphQL error reporting.
+- **Fixed cold-restart session initialization:** `RivianApiClient` now automatically initializes `csrf-token` and `a-sess` via `CreateCSRFToken` after an app restart when restoring a saved `u-sess` token from `AndroidKeyStore`.
+- **Fixed Compass Yellow primary button contrast:** Removed hardcoded white `TextStyle` colors in `RivianWearTypography` so primary buttons (such as **Unlock**, **Set**, **Apply**, and **Pair BLE Key**) render crisp dark `#0B0F12` text on `#F2B705` yellow, and cleared stale status banners once telemetry syncs cleanly.
+- **Signed CI Release:** Built and signed automatically via `.github/workflows/release.yml` using the shared Northbrand release keystore (see `SIGNING.md`), attached directly to the GitHub Release for in-place watch updates.
+
+---
+
 ## v2.0.0-gen2 — December 2026 (Gen 2 R1T / R1S & R2 + Multi-Watch Overhaul)
 
 A clean-room, open-source Wear OS rebuild adding full **Gen 2 (2025+ R1T / R1S)** and **R2** support, Watch Face Complications, multi-watch rotary/BLE tuning, and major security and battery improvements.

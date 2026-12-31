@@ -116,7 +116,6 @@ object RivianGraphQLQueries {
             windowFrontRightClosed { timeStamp value }
             windowRearLeftClosed { timeStamp value }
             windowRearRightClosed { timeStamp value }
-            windowRearClosed { timeStamp value }
             tirePressureStatusFrontLeft { timeStamp value }
             tirePressureStatusFrontRight { timeStamp value }
             tirePressureStatusRearLeft { timeStamp value }
@@ -125,6 +124,28 @@ object RivianGraphQLQueries {
             otaCurrentVersion { timeStamp value }
             otaAvailableVersion { timeStamp value }
             otaStatus { timeStamp value }
+            cloudConnection { lastSync isOnline }
+          }
+        }
+    """
+
+    /**
+     * Minimal fallback query containing only universal core fields in case Rivian removes
+     * or restricts a peripheral field on newer R2/Gen 2 firmware.
+     */
+    const val MINIMAL_VEHICLE_STATE_QUERY = """
+        query GetVehicleState(${'$'}vehicleID: String!) {
+          vehicleState(id: ${'$'}vehicleID) {
+            powerState { timeStamp value }
+            batteryLevel { timeStamp value }
+            batteryLimit { timeStamp value }
+            distanceToEmpty { timeStamp value }
+            chargerState { timeStamp value }
+            cabinClimateInteriorTemperature { timeStamp value }
+            cabinClimateDriverTemperature { timeStamp value }
+            cabinPreconditioningStatus { timeStamp value }
+            doorFrontLeftLocked { timeStamp value }
+            doorFrontRightLocked { timeStamp value }
             cloudConnection { lastSync isOnline }
           }
         }

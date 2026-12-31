@@ -68,8 +68,8 @@ android {
         applicationId = "com.riviango.wear"
         minSdk = 30
         targetSdk = 35
-        versionCode = 20000
-        versionName = "2.0.0-gen2"
+        versionCode = 20001
+        versionName = "2.0.1-gen2"
     }
 
     signingConfigs {
