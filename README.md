@@ -109,7 +109,6 @@ ANDROID_HOME=/opt/android-sdk gradle :rivian-gen2:test :wear-improvements:testDe
 Full release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 - **v2.0.0-gen2** (December 2026): Open-source Gen 2 R1T/R1S & R2 support, Parallax commands, BLE Phone Key v2, Complications, non-waking 2-step Tile, Android Keystore AES-256-GCM, 3.4 MB R8 build. APK SHA-256: `a0300f52c4a6e969dd07a463476241cfc7634a06435eb55685304d2aefecab73`
-- **v1.0.0** (December 2026): Original community release by D'Andre Browning (Gen 1). APK SHA-256: `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
 
 ## Reporting Problems
 
