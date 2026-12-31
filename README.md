@@ -117,4 +117,4 @@ Open an issue with your watch model, Wear OS version, vehicle model/year/generat
 
 ## License and Ownership
 
-The original v1.0.0 APK belongs to its author (D'Andre Browning) and is preserved here with credit. The open-source v2.0.0-gen2 modules (`rivian-gen2/`, `wear-improvements/`, `app/`) and repository documentation (`README.md`, `CHANGELOG.md`, `docs/`) are provided for the Rivian community.
+The open-source v2.0.0-gen2 modules (`rivian-gen2/`, `wear-improvements/`, `app/`) and repository documentation (`README.md`, `CHANGELOG.md`, `docs/`) are provided for the Rivian community.
