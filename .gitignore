@@ -5,3 +5,8 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Release signing: never commit the keystore or its passwords.
+keystore.properties
+*.keystore
+*.jks

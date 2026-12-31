@@ -1,7 +1,49 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// ---------------------------------------------------------------------------
+// Release signing (changed 2026-12-31): ONE shared keystore signs every
+// release build, no matter who builds it (GitHub Actions, Antigravity, or a
+// local machine). Android treats the signing key as the app's identity, so
+// builds signed by different keys conflict on a watch and cannot update
+// each other.
+//
+// Values come from `keystore.properties` in the repo root (gitignored, see
+// keystore.properties.example) or from environment variables with the same
+// names, which is how CI passes the repository secrets in.
+// If no keystore is configured, release builds fall back to the debug key
+// so community test builds keep working; those builds cannot update a
+// properly signed install, and the reverse is also true.
+// (This block sits below plugins {} because Gradle requires plugins first.)
+// ---------------------------------------------------------------------------
+val keystoreProperties = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(name: String): String? =
+    (keystoreProperties.getProperty(name) ?: System.getenv(name))
+        ?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("KEYSTORE_PATH")?.let { rootProject.file(it) }
+val hasReleaseKeystore = releaseStoreFile?.isFile == true
+
+// A keystore file with missing passwords is a setup mistake, not a fallback
+// case: fail loudly instead of silently shipping a debug-signed build.
+if (hasReleaseKeystore) {
+    val missing = listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+        .filter { signingValue(it) == null }
+    require(missing.isEmpty()) {
+        "Release keystore found at $releaseStoreFile but these signing " +
+            "values are missing: ${missing.joinToString()}. See SIGNING.md."
+    }
 }
 
 android {
@@ -16,6 +58,17 @@ android {
         versionName = "2.0.0-gen2"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = signingValue("KEYSTORE_PASSWORD")
+                keyAlias = signingValue("KEY_ALIAS")
+                keyPassword = signingValue("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -28,8 +81,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Sign with debug keystore for sideloadable community test builds if no release keystore is configured
-            signingConfig = signingConfigs.getByName("debug")
+            // Shared release keystore when configured (see the note at the
+            // top of this file); debug key as the fallback for community
+            // test builds with no keystore.
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
