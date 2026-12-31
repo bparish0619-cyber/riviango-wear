@@ -45,14 +45,19 @@ jobs:
             echo "No release keystore secret set; the build will fall back to the debug key."
           else
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/northbrand-release.keystore"
+            if [ ! -s "$RUNNER_TEMP/northbrand-release.keystore" ]; then
+              echo "::error::KEYSTORE_BASE64 decoded to an empty file; check the secret's value."
+              exit 1
+            fi
+            # Only export KEYSTORE_PATH when the file actually exists: a set
+            # but missing path fails the build on purpose (see
+            # app/build.gradle.kts), while an unset path keeps the debug
+            # fallback for builds without secrets.
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/northbrand-release.keystore" >> "$GITHUB_ENV"
           fi
 
       - name: Build the release APK
         env:
-          # If the secrets are missing, KEYSTORE_PATH points at a file that
-          # does not exist and Gradle falls back to the debug key (see
-          # app/build.gradle.kts), so community builds still succeed.
-          KEYSTORE_PATH: ${{ runner.temp }}/northbrand-release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

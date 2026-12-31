@@ -10,7 +10,7 @@ key ends that: a build from GitHub Actions and a build from a local machine
 update each other cleanly.
 
 - Certificate SHA-256 fingerprint:
-  `BE:11:0B:EB:E0:8A:4D:B2:D2:23:52:F6:C1:B2:89:4A:1A:3A:70:F2:D5:EB:B6:7E:BF:91:A5:31:D5:B5:DC:22`
+  `1A:1A:47:26:CF:83:28:F7:C4:11:B6:B8:39:F8:19:F4:67:5F:59:A8:8E:D0:75:C1:FB:B4:43:85:82:A2:A9:23`
 - The master keystore and its password live in Brandon's password manager.
   Never commit the keystore or its passwords to this repo.
 
@@ -43,3 +43,8 @@ Release builds fall back to the debug signing key, as they did before, so
 community test builds keep working. A debug-signed build cannot update a
 properly signed install (or the reverse): uninstall the old one once, then
 install the signed build, and updates are clean from then on.
+
+One exception: if `KEYSTORE_PATH` is set but the file it points at does not
+exist, the build fails with an error instead of falling back. A set path
+means someone meant to sign properly, and a typo should never silently
+produce a debug-signed build.
