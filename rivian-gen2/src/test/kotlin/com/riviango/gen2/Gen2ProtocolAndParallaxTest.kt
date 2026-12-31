@@ -313,4 +313,28 @@ class Gen2ProtocolAndParallaxTest {
         assertFalse(Gen2BleProtocol.verifyGen1VehicleIdResponse(testPhoneId, testVehicleId))
         assertFalse(Gen2BleProtocol.verifyGen1VehicleIdResponse(ByteArray(8), testVehicleId))
     }
+
+    @Test
+    fun `GET_VEHICLE_STATE_QUERY omits Parallax-only and subscription-only fields`() {
+        val forbiddenOnGraphQlQuery = listOf(
+            "windowRearClosed",
+            "tirePressureFrontLeft",
+            "tirePressureFrontRight",
+            "tirePressureRearLeft",
+            "tirePressureRearRight",
+            "activeDriverName",
+        )
+        for (field in forbiddenOnGraphQlQuery) {
+            assertFalse(
+                RivianGraphQLQueries.GET_VEHICLE_STATE_QUERY.contains(field),
+                "GET_VEHICLE_STATE_QUERY must not contain non-queryable field: $field",
+            )
+            assertFalse(
+                RivianGraphQLQueries.MINIMAL_VEHICLE_STATE_QUERY.contains(field),
+                "MINIMAL_VEHICLE_STATE_QUERY must not contain non-queryable field: $field",
+            )
+        }
+        assertTrue(RivianGraphQLQueries.MINIMAL_VEHICLE_STATE_QUERY.contains("batteryLevel"))
+        assertTrue(RivianGraphQLQueries.MINIMAL_VEHICLE_STATE_QUERY.contains("distanceToEmpty"))
+    }
 }

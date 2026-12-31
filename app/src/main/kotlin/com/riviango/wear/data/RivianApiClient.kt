@@ -113,7 +113,14 @@ class RivianApiClient(
             parseLoginResponse(resp, "loginWithOTP")
         }
 
+    suspend fun ensureAppSession() {
+        if (csrfToken.isNullOrBlank() || appSessionToken.isNullOrBlank()) {
+            createCsrfToken()
+        }
+    }
+
     suspend fun fetchUserAndVehicles(): JSONObject = withContext(Dispatchers.IO) {
+        ensureAppSession()
         val payload = JSONObject()
             .put("operationName", "getUserInfo")
             .put("query", RivianGraphQLQueries.VEHICLES_AND_ENROLLMENTS_QUERY)
@@ -121,13 +128,20 @@ class RivianApiClient(
         postGraphQl(payload, includeCsrf = false)
     }
 
-    suspend fun fetchVehicleState(vehicleId: String): JSONObject = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("operationName", "GetVehicleState")
-            .put("query", RivianGraphQLQueries.GET_VEHICLE_STATE_QUERY)
-            .put("variables", JSONObject().put("vehicleID", vehicleId))
-        postGraphQl(payload, includeCsrf = false)
-    }
+    suspend fun fetchVehicleState(vehicleId: String, minimal: Boolean = false): JSONObject =
+        withContext(Dispatchers.IO) {
+            ensureAppSession()
+            val query = if (minimal) {
+                RivianGraphQLQueries.MINIMAL_VEHICLE_STATE_QUERY
+            } else {
+                RivianGraphQLQueries.GET_VEHICLE_STATE_QUERY
+            }
+            val payload = JSONObject()
+                .put("operationName", "GetVehicleState")
+                .put("query", query)
+                .put("variables", JSONObject().put("vehicleID", vehicleId))
+            postGraphQl(payload, includeCsrf = false)
+        }
 
     suspend fun enrollPhone(
         userId: String,
@@ -135,6 +149,7 @@ class RivianApiClient(
         deviceName: String,
         publicKeyHex: String,
     ): Boolean = withContext(Dispatchers.IO) {
+        ensureAppSession()
         val attrs = JSONObject()
             .put("userId", userId)
             .put("vehicleId", vehicleId)
@@ -154,6 +169,9 @@ class RivianApiClient(
      * or Gen 1 legacy (`sendVehicleCommand`).
      */
     suspend fun sendRoutedCommand(routed: RoutedCommand): Result<String> = withContext(Dispatchers.IO) {
+        if (routed !is RoutedCommand.Unsupported) {
+            ensureAppSession()
+        }
         when (routed) {
             is RoutedCommand.Unsupported -> Result.failure(IllegalStateException(routed.reason))
             is RoutedCommand.Parallax -> {

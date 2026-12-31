@@ -53,24 +53,20 @@ Designed and tuned across Wear OS 3.0–6.0 watches (see full audit in [docs/ANA
 
 RivianGo Wear is not on the Play Store. Install the APK directly onto your watch via ADB or Wear Installer:
 
-1. Download the APK from `releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk` (or `releases/v1.0.0/RivianGo_Wear_1.0.apk` for the original v1.0.0 build).
+1. Download the latest **Northbrand-signed** APK (`app-release.apk`) from the [GitHub Releases](https://github.com/bparish0619-cyber/riviango-wear/releases/latest) page (starting with **v2.0.1-gen2**, signed APKs are built and attached automatically via GitHub Actions).
 2. On the watch: **Settings -> System -> About**, tap the build number seven times to enable Developer options.
 3. In Developer options, enable **ADB debugging** and **Debug over Wi-Fi**, and note the watch IP address.
 4. From a computer on the same Wi-Fi network:
 
    ```sh
    adb connect <watch-ip>:5555
-   adb install releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk
+   adb install app-release.apk
    ```
 
-**Verify your download (SHA-256):**
+**Verify legacy repo APK checksum (SHA-256):**
 
-```sh
-sha256sum releases/v2.0.0/RivianGo_Wear_2.0.0-gen2.apk
-```
-
-- **v2.0.0-gen2** (`3.4 MB`): `a0300f52c4a6e969dd07a463476241cfc7634a06435eb55685304d2aefecab73`
-- **v1.0.0** (`17 MB`): `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
+- **v2.0.0-gen2** (archived unsigned/debug test build in `releases/v2.0.0/`): `a0300f52c4a6e969dd07a463476241cfc7634a06435eb55685304d2aefecab73`
+- **v1.0.0** (`17 MB`, `releases/v1.0.0/`): `c3e4b0d5f5690cfb92465107aed32198dd4a4fb3929f38e0bef89ae88895f781`
 
 ## Permissions (v2.0.0-gen2)
 
@@ -106,9 +102,10 @@ ANDROID_HOME=/opt/android-sdk gradle :rivian-gen2:test :wear-improvements:testDe
 
 ## Releases and Changes
 
-Full release notes live in [CHANGELOG.md](CHANGELOG.md).
+Full release notes live in [CHANGELOG.md](CHANGELOG.md). Signed APKs are built automatically with the shared Northbrand release keystore (see [SIGNING.md](SIGNING.md)) and attached directly to each [GitHub Release](https://github.com/bparish0619-cyber/riviango-wear/releases).
 
-- **v2.0.0-gen2** (December 2026): Open-source Gen 2 R1T/R1S & R2 support, Parallax commands, BLE Phone Key v2, Complications, non-waking 2-step Tile, Android Keystore AES-256-GCM, 3.4 MB R8 build. APK SHA-256: `a0300f52c4a6e969dd07a463476241cfc7634a06435eb55685304d2aefecab73`
+- **v2.0.1-gen2** (December 2026): Fixed R2/Gen 2 `"Missing vehicleState in response"` (removed invalid `windowRearClosed` field from `GetVehicleState` + added minimal fallback query), fixed cold-restart CSRF/app-session initialization, fixed Compass Yellow button text contrast, and built via signed CI release workflow.
+- **v2.0.0-gen2** (December 2026): Open-source Gen 2 R1T/R1S & R2 support, Parallax commands, BLE Phone Key v2, Complications, non-waking 2-step Tile, Android Keystore AES-256-GCM, 3.4 MB R8 build.
 
 ## Reporting Problems
 

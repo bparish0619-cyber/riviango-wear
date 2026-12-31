@@ -369,6 +369,7 @@ class RivianWearViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        statusMessage = null,
                         telemetry = snap,
                         targetTempC = snap.targetTempCelsius?.toFloat()?.coerceIn(16f, 29f) ?: state.targetTempC,
                         chargeLimitPct = snap.batteryLimitPercent ?: state.chargeLimitPct,

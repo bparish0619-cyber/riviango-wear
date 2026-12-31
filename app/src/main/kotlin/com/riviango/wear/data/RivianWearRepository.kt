@@ -214,9 +214,26 @@ class RivianWearRepository(
     }
 
     suspend fun refreshVehicleState(vehicle: VehicleKeyRecord): Result<TelemetrySnapshot> = runCatching {
-        val resp = apiClient.fetchVehicleState(vehicle.vehicleId)
-        val state = resp.optJSONObject("data")?.optJSONObject("vehicleState")
-            ?: error("Missing vehicleState in response")
+        var resp = apiClient.fetchVehicleState(vehicle.vehicleId, minimal = false)
+        var state = resp.optJSONObject("data")?.optJSONObject("vehicleState")
+
+        // If Rivian rejected a peripheral field on this firmware/model, fall back to core fields
+        if (state == null) {
+            val fallbackResp = apiClient.fetchVehicleState(vehicle.vehicleId, minimal = true)
+            val fallbackState = fallbackResp.optJSONObject("data")?.optJSONObject("vehicleState")
+            if (fallbackState != null) {
+                resp = fallbackResp
+                state = fallbackState
+            }
+        }
+
+        if (state == null) {
+            val gqlErr = resp.optJSONArray("errors")
+                ?.optJSONObject(0)
+                ?.optString("message")
+                ?.takeIf { it.isNotBlank() }
+            error(gqlErr ?: "Missing vehicleState in response")
+        }
 
         val doorFL = state.optNestedString("doorFrontLeftLocked")
         val doorFR = state.optNestedString("doorFrontRightLocked")
@@ -228,13 +245,6 @@ class RivianWearRepository(
         val isCharging = chargerState?.contains("charging_active", ignoreCase = true) == true ||
             chargerState?.equals("charging", ignoreCase = true) == true
 
-        val rearWindowStr = state.optNestedString("windowRearClosed")
-        val rearWindowClosed = when (rearWindowStr?.lowercase()) {
-            "closed" -> true
-            "open" -> false
-            else -> null
-        }
-
         val incoming = TelemetrySnapshot(
             vehicleId = vehicle.vehicleId,
             powerState = state.optNestedString("powerState"),
@@ -245,7 +255,6 @@ class RivianWearRepository(
             targetTempCelsius = state.optNestedDouble("cabinClimateDriverTemperature"),
             isLocked = allLocked,
             isCharging = isCharging,
-            isRearWindowClosed = rearWindowClosed,
             lastSyncedEpochMs = System.currentTimeMillis(),
         )
 

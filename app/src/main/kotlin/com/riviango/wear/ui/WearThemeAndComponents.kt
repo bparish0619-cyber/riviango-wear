@@ -61,18 +61,22 @@ private val RivianWearColorPalette = Colors(
 /**
  * Accessible Wear OS typography enforcing >= 12.sp minimum readable text across
  * 40mm Galaxy Watch and 41mm Pixel Watch round displays.
+ *
+ * Intentionally omits hardcoded `color` overrides so Compose `LocalContentColor`
+ * renders dark `#0B0F12` text on Compass Yellow primary chips and light text on
+ * dark surfaces.
  */
 private val RivianWearTypography = Typography(
-    display1 = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = RivianColors.TextPrimary),
-    title1 = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = RivianColors.TextPrimary),
-    title2 = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = RivianColors.TextPrimary),
-    title3 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RivianColors.TextPrimary),
-    body1 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, color = RivianColors.TextPrimary),
-    body2 = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = RivianColors.TextSecondary),
+    display1 = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold),
+    title1 = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+    title2 = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+    title3 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+    body1 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal),
+    body2 = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal),
     button = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    caption1 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = RivianColors.TextSecondary),
-    caption2 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = RivianColors.TextSecondary),
-    caption3 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = RivianColors.TextSecondary),
+    caption1 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+    caption2 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
+    caption3 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
 )
 
 @Composable
