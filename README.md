@@ -4,7 +4,6 @@ A standalone Wear OS app that puts your Rivian on your wrist: live vehicle statu
 
 > **Unofficial project.** RivianGo Wear is a community build. It is not made by, endorsed by, or affiliated with Rivian Automotive. Rivian, R1T, R1S, and R2 are trademarks of Rivian Automotive, LLC.
 >
-> **Credit:** The original v1.0.0 app was created by **D'Andre Browning** and first shared with the community on r/Rivian. This repository preserves the original v1.0.0 release alongside an open-source v2.0.0-gen2 Wear OS codebase adding Gen 2 R1T/R1S, R2, and multi-watch Wear OS improvements. If the original author wants control of this repo, or wants the v1.0.0 APK removed, open an issue and it will be handed over or taken down, no questions asked.
 
 ## What it does
 
